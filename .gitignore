@@ -8,3 +8,4 @@ coverage/
 *.log
 .npm-cache/
 .npm-downloads/
+*.enc

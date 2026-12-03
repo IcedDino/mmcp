@@ -1,6 +1,25 @@
 # Deploy to Render
 
-Render is the selected hosting target. The root `render.yaml` defines one Docker web service, health check `/health`, and private application credentials. No service has been created or deployed yet. The Render CLI is not authenticated in this environment, and no Git repository/remote is configured for this workspace.
+Render is the selected hosting target. The existing server was deployed successfully through the connected Render integration on 2026-12-03. The CLI remains unauthenticated in this environment; the deployment used the confirmed My Workspace account and the pushed Git repository.
+
+## Current live service
+
+| Item                      | Value                                                     |
+| ------------------------- | --------------------------------------------------------- |
+| Service                   | uaa-moodle-mcp                                            |
+| Public endpoint           | https://uaa-moodle-mcp.onrender.com/mcp                   |
+| Health endpoint           | https://uaa-moodle-mcp.onrender.com/health                |
+| Dashboard                 | https://dashboard.render.com/web/srv-dc8prqnf3r2c73c147hg |
+| Source                    | https://github.com/IcedDino/mmcp, main                    |
+| Deployed commit           | 8a95361ad03041e76db507ea439230b36bb0d623                  |
+| Deployment ID             | dep-dc8qsmrrjlhs73fa344g                                  |
+| Verified deployment state | live                                                      |
+| Compute                   | Free, one Docker web-service instance in Oregon           |
+| MCP authentication        | Bearer mode, using the separate local MCP_API_KEY         |
+
+The live service was created directly, not through a Blueprint sync. The root render.yaml remains a deployment template; it is not currently managing this service. Do not apply it as a second Blueprint without reviewing adoption versus duplicate-resource behavior. The live service currently auto-deploys main on commit and uses Render's default TCP readiness check. Its application `/health` endpoint was independently verified to return 200. To make Render use an HTTP readiness check, set `/health` in the service Dashboard's Health Checks settings; the connected create-service tool did not expose that field.
+
+The original deployment verified authenticated initialization and discovery of all 13 read-only tools. After the user completed local Chrome SSO and live token validation, the encrypted token blob and matching encryption key were merged into the existing service configuration through Render on 2026-12-03. Other environment variables, including the MCP access key, were preserved. The update automatically triggered deployment dep-dc8qsmrrjlhs73fa344g, which reached live. Hosted get_auth_status now reports authenticated and 458 advertised functions; a fresh get_courses request returned one course from a total of 8. Health returned 200 and unauthenticated MCP returned 401. The required read functions were all present in discovery. These checks establish working hosted Moodle authentication and course-list retrieval; other tool behaviors, student assignment-file uploads and ChatGPT OAuth still require separate validation or implementation. Temporary local verification files were removed. The deployed source commit remains the original read-only release; the new authentication helpers currently run from the local workspace.
 
 ## Deployment configuration
 
@@ -8,7 +27,7 @@ The Blueprint uses the existing Dockerfile, Oregon region, port 10000, and the f
 
 The application uses Render's [RENDER_EXTERNAL_URL](https://render.com/docs/environment-variables) as its public URL automatically when PUBLIC_URL is unset. For a custom domain, explicitly set PUBLIC_URL to that HTTPS origin. Do not import the complete local `.env` into Render: its development PUBLIC_URL would override the platform URL. Add only the named production secrets below.
 
-The Blueprint configures `autoDeployTrigger: checksPass` so subsequent application deploys wait for GitHub checks. Render Blueprint syncs are a separate mechanism; review infrastructure changes before pushing them. Initial deployment and secret changes still require observing Render's successful deploy state.
+The template Blueprint configures `autoDeployTrigger: checksPass` so its managed application deploys wait for GitHub checks. That template setting does not configure the directly created live service. Render Blueprint syncs are a separate mechanism; review infrastructure changes before pushing them. Initial deployment and secret changes still require observing Render's successful deploy state.
 
 ## Publish the code
 
@@ -93,7 +112,7 @@ After any free-plan wake-up, health must return 200 with only process status, an
 
 ## Add the Moodle token
 
-1. Complete `npm run auth` locally using [the supported browser SSO proof of concept](authentication.md). Microsoft authentication and 2FA stay in your own browser.
+1. Complete `npm run auth:browser` locally using [the supported browser SSO proof of concept](authentication.md). Microsoft authentication and 2FA stay in your own browser.
 2. After live validation creates `.secrets/moodle.enc`, encode that **encrypted** file locally:
 
    ```sh
@@ -113,3 +132,7 @@ Bearer mode supports clients that explicitly accept an Authorization header. Cha
 For a Blueprint-managed OAuth deployment, update AUTH_MODE in render.yaml to oauth and configure OAUTH_ISSUER, OAUTH_JWKS_URL, OAUTH_AUDIENCE and the single-user OAUTH_SUBJECT privately. Otherwise a future Blueprint sync could reset AUTH_MODE back to bearer. Keep the Moodle credentials separate from these MCP/OAuth credentials.
 
 Subscription eligibility, external OAuth provider setup, UAA authorization and live Moodle authentication still require validation. No background monitoring is enabled by deployment alone.
+
+## Verified function discovery after authentication
+
+The hosted token advertises all read functions currently used by this release: `core_webservice_get_site_info`, `core_enrol_get_users_courses`, `core_course_get_contents`, `mod_assign_get_assignments`, `mod_assign_get_submission_status`, `gradereport_user_get_grade_items`, `mod_forum_get_forums_by_courses`, `mod_forum_get_forum_discussions` and `core_calendar_get_calendar_events`. It also advertises `core_calendar_get_calendar_upcoming_view`, `mod_assign_save_submission` and `mod_assign_submit_for_grading`. `core_files_upload` was not in the list; this does not establish that the separate mobile file-upload endpoint is disabled. No upload or submission mutation was tested. Function discovery alone does not prove assignment-specific write permission.

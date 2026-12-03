@@ -3,6 +3,7 @@ import { loadConfig } from './config/index.js';
 import { TokenStore } from './auth/store.js';
 import { MoodleClient } from './moodle/client.js';
 import { createApp } from './app.js';
+import { AccountCredentials, accountClientFactory } from './auth/accounts.js';
 const log = pino({
   redact: {
     paths: [
@@ -26,9 +27,18 @@ try {
     config.TOKEN_ENCRYPTED_B64,
   );
   const client = new MoodleClient(config.MOODLE_URL, async () => (await store.read()).token);
-  const server = createApp(config, client).listen(config.PORT, '0.0.0.0', () =>
-    log.info({ port: config.PORT, event: 'listening' }),
-  );
+  const accounts = config.MULTI_USER
+    ? new AccountCredentials(
+        config.TOKEN_DIRECTORY!,
+        Buffer.from(config.TOKEN_ENCRYPTION_KEY, 'base64'),
+      )
+    : undefined;
+  const server = createApp(
+    config,
+    accounts ? accountClientFactory(accounts, config.MOODLE_URL) : client,
+    undefined,
+    accounts,
+  ).listen(config.PORT, '0.0.0.0', () => log.info({ port: config.PORT, event: 'listening' }));
   server.requestTimeout = 120_000;
   server.headersTimeout = 10_000;
   let stopping = false;

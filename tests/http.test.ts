@@ -1,4 +1,7 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -7,6 +10,7 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config/index.js';
 import { MoodleClient } from '../src/moodle/client.js';
 import { createAccessVerifier } from '../src/auth/access.js';
+import { AccountCredentials, accountClientFactory } from '../src/auth/accounts.js';
 const servers: Server[] = [];
 const canListen = await new Promise<boolean>((resolve) => {
   const probe = createServer();
@@ -38,6 +42,131 @@ const moodle = new MoodleClient('https://aulavirtual.uaa.mx', async () => {
   throw Error('no credentials');
 });
 describe.skipIf(!canListen)('HTTP boundary', () => {
+  it('isolates OAuth users, protects account linking and removes only the authenticated user’s record', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'uaa-http-accounts-'));
+    const nativeFetch = globalThis.fetch;
+    try {
+      const cfg = loadConfig({
+        TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+        AUTH_MODE: 'oauth',
+        OAUTH_ISSUER: 'https://issuer.example/',
+        OAUTH_JWKS_URL: 'https://issuer.example/keys',
+        OAUTH_AUDIENCE: 'https://server.example/mcp',
+        MULTI_USER: 'true',
+        TOKEN_DIRECTORY: directory,
+        ENABLE_ASSIGNMENT_UPLOADS: 'true',
+      });
+      const records = new AccountCredentials(directory, Buffer.alloc(32, 1));
+      const alice = {
+        issuer: 'https://issuer.example/',
+        subject: 'alice',
+        scopes: ['moodle:read', 'moodle:link'],
+      };
+      const bob = { ...alice, subject: 'bob' };
+      await records.write(alice, { token: 'a'.repeat(32), createdAt: 'now' });
+      const upstream: typeof fetch = async (_url, init) => {
+        const params = new URLSearchParams(String(init?.body));
+        const isAlice = params.get('wstoken') === 'a'.repeat(32);
+        return Response.json(
+          params.get('wsfunction') === 'core_webservice_get_site_info'
+            ? { userid: isAlice ? 1 : 2, functions: [{ name: 'core_enrol_get_users_courses' }] }
+            : [
+                {
+                  id: isAlice ? 11 : 22,
+                  fullname: isAlice ? 'Alice course' : 'Bob course',
+                  shortname: 'C',
+                },
+              ],
+        );
+      };
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+        String(input).startsWith('https://aulavirtual.uaa.mx')
+          ? upstream(input, init)
+          : nativeFetch(input, init),
+      );
+      const app = createApp(
+        cfg,
+        accountClientFactory(records, cfg.MOODLE_URL, upstream),
+        async (header) =>
+          header === 'Bearer alice'
+            ? alice
+            : header === 'Bearer bob'
+              ? bob
+              : header === 'Bearer read-only'
+                ? { ...alice, scopes: ['moodle:read'] }
+                : undefined,
+        records,
+      );
+      const base = await listen(createServer(app));
+      const call = async (who: string, name: string) => {
+        const response = await nativeFetch(base + '/mcp', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + who,
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: {} },
+          }),
+        });
+        return (await response.json()).result.structuredContent;
+      };
+      expect(await call('bob', 'get_auth_status')).toMatchObject({
+        data: { authenticated: false },
+      });
+      expect(await call('alice', 'get_courses')).toMatchObject({ data: { items: [{ id: 11 }] } });
+      for (const who of ['invalid', 'read-only'])
+        expect(
+          (
+            await nativeFetch(base + '/account/moodle-token', {
+              method: 'POST',
+              headers: { Authorization: 'Bearer ' + who, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: 'b'.repeat(32) }),
+            })
+          ).status,
+        ).toBe(401);
+      expect(
+        (
+          await nativeFetch(base + '/account/moodle-token', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer bob',
+              Origin: 'https://evil.example',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ token: 'b'.repeat(32) }),
+          })
+        ).status,
+      ).toBe(403);
+      const link = await nativeFetch(base + '/account/moodle-token', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer bob', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'b'.repeat(32) }),
+      });
+      expect(link.status).toBe(200);
+      expect(await link.json()).toMatchObject({ linked: true });
+      expect(await call('bob', 'get_courses')).toMatchObject({ data: { items: [{ id: 22 }] } });
+      expect(await call('alice', 'get_courses')).toMatchObject({ data: { items: [{ id: 11 }] } });
+      const unlink = await nativeFetch(base + '/account/moodle-token', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer bob' },
+      });
+      expect(unlink.status).toBe(200);
+      expect(await call('bob', 'get_auth_status')).toMatchObject({
+        data: { authenticated: false },
+      });
+      expect(await call('alice', 'get_auth_status')).toMatchObject({
+        data: { authenticated: true },
+      });
+    } finally {
+      vi.restoreAllMocks();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
   it('keeps liveness public, protects all MCP methods, validates origin and JSON, and permits an authenticated SDK handshake', async () => {
     const base = await listen(createServer(createApp(config, moodle)));
     expect((await fetch(base + '/health')).status).toBe(200);

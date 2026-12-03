@@ -51,6 +51,13 @@ export const assignmentSchema = z.object({
   allowsubmissionsfromdate: z.number().optional(),
   nosubmissions: z.number().optional(),
   teamsubmission: z.number().optional(),
+  submissiondrafts: z.number().optional(),
+  requiresubmissionstatement: z.number().optional(),
+  configs: z
+    .array(
+      z.object({ plugin: z.string(), subtype: z.string(), name: z.string(), value: z.string() }),
+    )
+    .optional(),
   introattachments: z.array(fileSchema).optional(),
   introfiles: z.array(fileSchema).optional(),
 });
@@ -62,6 +69,14 @@ const submission = z.object({
   status: z.string(),
   timemodified: z.number().optional(),
   graded: z.boolean().optional(),
+  plugins: z
+    .array(
+      z.object({
+        type: z.string(),
+        fileareas: z.array(z.object({ area: z.string(), files: z.array(fileSchema) })).optional(),
+      }),
+    )
+    .optional(),
 });
 export const statusSchema = z.object({
   lastattempt: z
@@ -72,6 +87,7 @@ export const statusSchema = z.object({
       extensionduedate: z.number().optional(),
       locked: z.boolean().optional(),
       cansubmit: z.boolean().optional(),
+      caneditowner: z.boolean().optional(),
       gradingstatus: z.string().optional(),
       graded: z.boolean().optional(),
     })

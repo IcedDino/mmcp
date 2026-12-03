@@ -73,6 +73,7 @@ export class AcademicService {
   constructor(
     private client: MoodleClient,
     private now = () => Math.floor(Date.now() / 1000),
+    private reauthentication = 'Run npm run auth:browser locally; replace the encrypted token configuration and restart the server.',
   ) {}
   private async call<N extends MoodleFunction, T>(
     name: N,
@@ -206,8 +207,7 @@ export class AcademicService {
           if (e instanceof AppError && e.code === 'AUTH_REQUIRED') {
             data = {
               authenticated: false,
-              reauthentication:
-                'Run npm run auth locally; replace the encrypted token configuration and restart the server.',
+              reauthentication: this.reauthentication,
             };
           } else throw e;
         }

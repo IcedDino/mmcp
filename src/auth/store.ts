@@ -30,12 +30,12 @@ export class TokenStore {
         ),
       );
       if (value.expiresAt && value.expiresAt <= Date.now() / 1000)
-        throw new AppError('AUTH_REQUIRED', 'Token expired. Run npm run auth locally.');
+        throw new AppError('AUTH_REQUIRED', 'Token expired. Run npm run auth:browser locally.');
       return value;
     } catch {
       throw new AppError(
         'AUTH_REQUIRED',
-        'Moodle token unavailable or expired. Run npm run auth locally and replace the encrypted token configuration.',
+        'Moodle token unavailable or expired. Run the account’s supported authentication helper again.',
       );
     }
   }

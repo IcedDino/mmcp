@@ -22,7 +22,26 @@ const schema = z.object({
   OAUTH_JWKS_URL: httpsUrl.optional(),
   OAUTH_AUDIENCE: z.string().optional(),
   OAUTH_SUBJECT: z.string().optional(),
+  MULTI_USER: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  TOKEN_DIRECTORY: z.string().min(1).optional(),
   ALLOWED_ORIGINS: z.string().default(''),
+  ENABLE_ASSIGNMENT_UPLOADS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  FILE_DOWNLOAD_HOSTS: z
+    .string()
+    .default('files.oaiusercontent.com')
+    .refine(
+      (value) =>
+        value
+          .split(',')
+          .every((host) => /^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/.test(host.trim())),
+      'Exact file hostnames required',
+    ),
   NODE_ENV: z.string().default('development'),
 });
 export type Config = z.infer<typeof schema>;
@@ -57,9 +76,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (c.AUTH_MODE === 'bearer' && !c.MCP_API_KEY) throw new Error('MCP_API_KEY required');
   if (
     c.AUTH_MODE === 'oauth' &&
-    (!c.OAUTH_ISSUER || !c.OAUTH_JWKS_URL || !c.OAUTH_AUDIENCE || !c.OAUTH_SUBJECT)
+    (!c.OAUTH_ISSUER ||
+      !c.OAUTH_JWKS_URL ||
+      !c.OAUTH_AUDIENCE ||
+      (!c.MULTI_USER && !c.OAUTH_SUBJECT))
   )
     throw new Error('OAuth issuer, JWKS URL, audience, and single-user subject required');
+  if (c.MULTI_USER && (c.AUTH_MODE !== 'oauth' || !c.TOKEN_DIRECTORY))
+    throw new Error('Multi-user mode requires OAuth and an explicit persistent TOKEN_DIRECTORY.');
   if (c.NODE_ENV === 'production' && !c.PUBLIC_URL.startsWith('https://'))
     throw new Error('Production PUBLIC_URL requires HTTPS');
   return c;
