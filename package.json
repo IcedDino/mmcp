@@ -15,7 +15,8 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "auth:browser": "tsx --env-file-if-exists=.env scripts/auth-browser.ts"
+    "auth:browser": "tsx --env-file-if-exists=.env scripts/auth-browser.ts",
+    "auth:owner": "tsx --env-file-if-exists=.env scripts/auth-owner.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",

@@ -32,6 +32,8 @@ export async function authorizeAccount(options: {
   open: (url: URL) => Promise<void>;
   port?: number;
   fetcher?: typeof fetch;
+  initialDiscovery?: OAuthDiscoveryState;
+  scopes?: string;
 }): Promise<string> {
   const server = validateServerOrigin(options.server);
   const issuer = new URL(options.issuer);
@@ -44,6 +46,7 @@ export async function authorizeAccount(options: {
   )
     throw new Error('Configure the trusted HTTPS OAuth issuer.');
   const port = options.port ?? 8766;
+  const scopes = options.scopes ?? 'moodle:read moodle:link';
   let discovery: OAuthDiscoveryState | undefined;
   const abort = new AbortController();
   const state = randomBytes(32).toString('hex');
@@ -105,7 +108,7 @@ export async function authorizeAccount(options: {
       token_endpoint_auth_method: 'none',
       grant_types: ['authorization_code'],
       response_types: ['code'],
-      scope: 'moodle:read moodle:link',
+      scope: scopes,
     },
     state: () => state,
     clientInformation: () => information,
@@ -166,20 +169,23 @@ export async function authorizeAccount(options: {
       ]),
     });
   try {
+    // Operator bootstrap can pin public discovery before the protected resource
+    // is switched from bearer mode. The same issuer/resource checks still run.
+    if (options.initialDiscovery) await provider.saveDiscoveryState!(options.initialDiscovery);
     await new Promise<void>((resolve, reject) => {
       callback.once('error', reject);
       callback.listen(port, '127.0.0.1', resolve);
     });
     const result = await auth(provider, {
       serverUrl: `${server}/mcp`,
-      scope: 'moodle:read moodle:link',
+      scope: scopes,
       fetchFn: fetcher,
     });
     if (result === 'REDIRECT')
       await auth(provider, {
         serverUrl: `${server}/mcp`,
         authorizationCode: await code,
-        scope: 'moodle:read moodle:link',
+        scope: scopes,
         fetchFn: fetcher,
       });
     if (!tokens?.access_token) throw new Error('Account authorization returned no access token.');
