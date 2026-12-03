@@ -84,7 +84,7 @@ export const statusSchema = z.object({
       submission: submission.optional(),
       teamsubmission: submission.optional(),
       submissionsenabled: z.boolean().optional(),
-      extensionduedate: z.number().optional(),
+      extensionduedate: z.number().nullable().optional(),
       locked: z.boolean().optional(),
       cansubmit: z.boolean().optional(),
       caneditowner: z.boolean().optional(),

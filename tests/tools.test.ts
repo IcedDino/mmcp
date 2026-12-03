@@ -217,6 +217,23 @@ describe('tool contracts', () => {
     }).service.execute('get_upcoming_assignments', { days: 14 });
     expect(result).toMatchObject({ data: { items: [] } });
   });
+  it.each(['get_pending_assignments', 'get_upcoming_assignments'])(
+    '%s accepts a null extension and keeps the original due date',
+    async (tool) => {
+      const result = await service({
+        mod_assign_get_submission_status: {
+          lastattempt: { submission: { status: 'new' }, extensionduedate: null },
+        },
+      }).service.execute(tool, { days: 14 });
+      expect(result).toMatchObject({
+        data: {
+          items: [
+            { id: assignment.id, effective_due: { unix: assignment.duedate }, pending: true },
+          ],
+        },
+      });
+    },
+  );
   it('keeps a scan cursor even for an empty filtered page', async () => {
     const a = { ...assignment, id: 10 };
     const result = await service({
