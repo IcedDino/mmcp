@@ -1,7 +1,11 @@
 import { mkdir, writeFile, chmod } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { Browser } from 'playwright-core';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { z } from 'zod';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { authorizeAccount, validateServerOrigin } from '../src/auth/link-client.js';
 import { readBounded } from '../src/moodle/client.js';
 
@@ -57,10 +61,25 @@ try {
   )
     throw new Error('Discovery did not match the configured provider.');
   stage = 'browser sign-in';
-  const { chromium } = await import('playwright-core');
-  browser = await chromium.launch({ channel: 'chrome', headless: false, chromiumSandbox: true });
-  const context = await browser.newContext();
-  console.log('Sign in or sign up to your MoodleMCP Auth0 account in the Chrome window.');
+  let open: (url: URL) => Promise<void>;
+  if (process.platform === 'darwin') {
+    open = async (url) => {
+      // Open the user's existing Safari session without reading its cookies.
+      // Pass the URL as an argument, never through a shell or console output.
+      await promisify(execFile)('/usr/bin/open', ['-a', 'Safari', url.toString()]);
+    };
+  } else {
+    const { chromium } = await import('playwright-core');
+    browser = await chromium.launch({ channel: 'chrome', headless: false, chromiumSandbox: true });
+    const context = await browser.newContext();
+    open = async (url) => {
+      const page = await context.newPage();
+      await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
+    };
+  }
+  console.log(
+    `Sign in or sign up to your MoodleMCP Auth0 account in ${process.platform === 'darwin' ? 'Safari' : 'the Chrome window'}.`,
+  );
   console.log(
     'This identifies the server owner. It does not sign in to Microsoft or change Moodle.',
   );
@@ -78,10 +97,7 @@ try {
         scopes_supported: ['moodle:read'],
       },
     },
-    open: async (url) => {
-      const page = await context.newPage();
-      await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
-    },
+    open,
   });
   stage = 'access-token verification';
   const { payload } = await jwtVerify(token, createRemoteJWKSet(new URL(metadata.jwks_uri)), {
@@ -97,6 +113,38 @@ try {
     !payload.scope.split(' ').includes('moodle:read')
   )
     throw new Error('Owner token was not valid for academic reads.');
+  if (process.argv.includes('--verify-server')) {
+    stage = 'remote MCP verification';
+    const client = new Client({ name: 'uaa-owner-verification', version: '0.2.0' });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(`${server}/mcp`), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+        { timeout: 60_000 },
+      );
+      const listed = await client.listTools();
+      const status = await client.callTool({ name: 'get_auth_status', arguments: {} });
+      const parsed = z
+        .object({ ok: z.literal(true), data: z.object({ authenticated: z.literal(true) }) })
+        .safeParse(status.structuredContent);
+      if (status.isError || !parsed.success)
+        throw new Error('Remote Moodle authentication was not validated.');
+      const courses = await client.callTool({
+        name: 'get_courses',
+        arguments: { fresh: true, limit: 50 },
+      });
+      const result = z
+        .object({ ok: z.literal(true), data: z.object({ items: z.array(z.unknown()) }) })
+        .safeParse(courses.structuredContent);
+      if (courses.isError || !result.success) throw new Error('Remote courses were not validated.');
+      console.log(
+        `Remote OAuth and Moodle reads verified: ${listed.tools.length} tools, ${result.data.data.items.length} courses in the first page. No assignment changes were made.`,
+      );
+    } finally {
+      await client.close();
+    }
+  }
   stage = 'identity record storage';
   await mkdir('.secrets', { recursive: true, mode: 0o700 });
   await writeFile(

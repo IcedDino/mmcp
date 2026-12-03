@@ -15,9 +15,11 @@ The exact issuer, JWKS URL, audience, callback and token endpoint methods must m
 
 Set the local `.env` values `MCP_OAUTH_ISSUER` to the provider's exact issuer, `MCP_OAUTH_CLIENT_ID` to the public Native application's client ID, and `MCP_OAUTH_SERVER` to the deployed server's bare HTTPS origin. These are public identifiers. Keep any confidential ChatGPT application secret out of the local helper.
 
-Run `npm run auth:owner` from a local terminal. It opens Google Chrome for the provider's sign-in or sign-up screen, requests only `moodle:read`, and receives the authorization code at the registered loopback callback using PKCE. This is an Auth0 application-user login, separate from signing into the Auth0 management dashboard or Microsoft/Moodle. The helper can run while the deployed server still uses bearer authentication: it pins the configured provider's public discovery and expected resource locally.
+Run `npm run auth:owner` from a local terminal. On macOS it opens Safari using your existing browser session; other platforms open a separate Google Chrome window. It requests only `moodle:read` and receives the authorization code at the registered loopback callback using PKCE. This is an Auth0 application-user login, separate from signing into the Auth0 management dashboard or Microsoft/Moodle. The helper can run while the deployed server still uses bearer authentication: it pins the configured provider's public discovery and expected resource locally.
 
 The helper verifies the access token signature, issuer, audience, expiry, subject and read scope. It then saves only the issuer, audience, verified subject and verification time in ignored `.secrets/oauth-owner.json` with owner-only permissions. It does not save access or refresh tokens. Use that verified subject as `OAUTH_SUBJECT` before switching Render to OAuth. A failed check creates no new identity record; an existing record is not proof that the latest attempt succeeded. Require the success message and matching verification time.
+
+After the OAuth deployment is live, run `npm run auth:owner -- --verify-server`. The helper uses its in-memory access token to initialize the remote MCP transport, list tools, validate Moodle authentication and retrieve a fresh page of courses. It prints only tool/course counts and validation status, then discards the token. This check performs no assignment writes. An owner identity record alone does not establish that the deployed server accepts OAuth.
 
 ## Configure the existing Render service
 
@@ -35,6 +37,10 @@ ENABLE_ASSIGNMENT_UPLOADS=true
 Start in owner-only mode (`MULTI_USER=false`) and confirm that account's JWT read and write behavior. Wrong signatures, issuer, audience, expiry, subject or scopes must fail. The old bearer key is not accepted after switching AUTH_MODE. Provider configuration alone does not validate a user's login; verify the owner before switching the deployment.
 
 For other users, follow [multi-user.md](multi-user.md), provision durable encrypted credential storage, and enable MULTI_USER with TOKEN_DIRECTORY. Relink the owner's Moodle account through the new per-user route before relying on it: the owner's environment blob is intentionally not a fallback in that mode. Add an additional test account and verify it cannot retrieve the owner's courses or use write tools without permission.
+
+### Deployment verification, 2026-12-03
+
+The existing Render service was switched to owner-only OAuth after a GitHub login produced a locally verified owner identity. Deploy `dep-dc8uhlei0phs73a2f97g` became live using commit `52498603b2c89a8c19107b2caf9523c5eab87574`. Upload tools are enabled, and protected-resource metadata advertises read/write scopes. The health endpoint returned 200; unauthenticated requests, a malformed bearer token and the previous MCP API key returned 401. The existing encrypted Moodle credentials were preserved. Successful authenticated remote MCP reads after this switch still require the local `--verify-server` check or a connected client's end-to-end test. No assignment upload has been performed as part of deployment verification.
 
 ## Connect ChatGPT
 
