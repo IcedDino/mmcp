@@ -1,0 +1,10 @@
+# Legacy configuration: Railway documents support for existing services through 2027-01-01.
+# For new services use the equivalent dashboard settings in docs/deployment.md.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

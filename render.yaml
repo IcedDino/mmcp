@@ -1,0 +1,25 @@
+# Initial deployment uses bearer authentication. Configure OAuth separately for ChatGPT.
+# Supply the same encryption key used by the local authentication helper.
+services:
+  - type: web
+    name: uaa-moodle-mcp
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '10000'
+      - key: MOODLE_URL
+        value: https://aulavirtual.uaa.mx
+      - key: AUTH_MODE
+        value: bearer
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: MCP_API_KEY
+        sync: false
